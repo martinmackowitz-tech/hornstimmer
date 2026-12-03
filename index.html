@@ -102,6 +102,7 @@ details .einst{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;padd
     <div class="skala" id="skala"></div>
     <div class="gespielt" id="gespielt"></div>
     <div class="treffer" id="treffer"></div>
+    <div class="klein" id="pegel"></div>
     <div class="hinweis" id="hinweis">Das Mikrofon bleibt auf diesem Gerät. Es wird nichts aufgenommen oder hochgeladen.</div>
   </section>
 </main>
@@ -228,7 +229,7 @@ $('kammerton').addEventListener('change',e=>{try{localStorage.setItem('horn-a',e
 // ===== Tonerkennung (McLeod-Methode, läuft nur im Browser) =====
 function erkenne(buf,sr){
   const N=buf.length;let rms=0;for(let i=0;i<N;i++)rms+=buf[i]*buf[i];rms=Math.sqrt(rms/N);
-  if(rms<0.006)return null;
+  if(rms<0.003)return null;
   const maxLag=Math.min(Math.floor(sr/55),N>>1);const nsdf=new Float32Array(maxLag+2);
   for(let t=0;t<=maxLag+1;t++){let ac=0,m=0;for(let i=0;i<N-t;i++){const a=buf[i],b=buf[i+t];ac+=a*b;m+=a*a+b*b;}nsdf[t]=m>0?2*ac/m:0;}
   let t=1;while(t<maxLag&&nsdf[t]>0)t++;
@@ -246,20 +247,29 @@ let ctx=null,an=null,buf=null,quelle=null,stream=null,testOsc=null,laeuft=false,
 const hist=[];let okSeit=0,gezaehlt=false,frame=0;
 async function start(){
   if(laeuft){stop();return;}
-  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
-  an=ctx.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize);
+  // iOS: AudioContext im Tipp-Ereignis anlegen, Mikrofon holen, danach erst Analyser anschliessen
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+  const weckt=ctx.resume().catch(()=>{});
+  ctx.onstatechange=()=>{if(laeuft&&ctx.state!=='running')ctx.resume().catch(()=>{});};
   if($('testton').value===''){
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){fehler('Dieser Browser gibt kein Mikrofon frei. Bitte den Link in Safari oder Chrome öffnen (https://…), nicht die Datei.');return;}
     try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});}
-    catch(e){$('status').textContent='Kein Mikrofon';$('pfeil').textContent='Bitte den Mikrofonzugriff im Browser erlauben und die Seite neu laden.';return;}
-    quelle=ctx.createMediaStreamSource(stream);quelle.connect(an);
-  } else testFreq();
+    catch(e){
+      try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}
+      catch(e2){fehler(e2.name==='NotAllowedError'?'Mikrofon ist gesperrt. iPad: Einstellungen → Safari → Mikrofon → Erlauben, dann die Seite neu laden.':'Mikrofon geht nicht ('+e2.name+'). Seite neu laden und nochmal tippen.');return;}
+    }
+  }
+  await weckt; if(ctx.state!=='running'){try{await ctx.resume();}catch(e){}}
+  an=ctx.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize);
+  if(stream){quelle=ctx.createMediaStreamSource(stream);quelle.connect(an);} else testFreq();
   laeuft=true;$('start').textContent='Stopp';$('start').classList.remove('voll');
   $('status').textContent='Spiel den Ton';$('pfeil').textContent='';
   try{wake=await navigator.wakeLock?.request('screen');}catch(e){}
   loop();
 }
+function fehler(t){$('status').textContent='Kein Mikrofon';$('pfeil').textContent=t;}
 let wake=null;
-function stop(){laeuft=false;stream?.getTracks().forEach(t=>t.stop());stream=null;quelle?.disconnect();quelle=null;if(testOsc){testOsc.stop();testOsc=null;}
+function stop(){laeuft=false;$('pegel').textContent='';stream?.getTracks().forEach(t=>t.stop());stream=null;quelle?.disconnect();quelle=null;if(testOsc){testOsc.stop();testOsc=null;}
   try{wake?.release()}catch(e){};$('start').textContent='Mikrofon starten';$('start').classList.add('voll');zeige(null);$('status').textContent='Pause';$('pfeil').textContent='';}
 function testFreq(){ // erzeugter Ton mit Obertönen statt Mikrofon
   const off=+$('testton').value;// 500 = gleicher Griff, nächsthöherer Naturton (typischer Anfängerfehler)
@@ -274,11 +284,15 @@ function loop(){
   if(!laeuft)return;requestAnimationFrame(loop);
   if(++frame%2)return; // ca. 30 Messungen pro Sekunde
   if(!hoertZu){return;}
-  an.getFloatTimeDomainData(buf);const r=erkenne(buf,ctx.sampleRate);
-  if(!r||r.klar<0.8){hist.length=0;okSeit=0;zeige(null);return;}
+  an.getFloatTimeDomainData(buf);pegel(buf);const r=erkenne(buf,ctx.sampleRate);
+  if(!r||r.klar<0.7){hist.length=0;okSeit=0;zeige(null);return;}
   hist.push(r.f);if(hist.length>5)hist.shift();
   const f=[...hist].sort((a,b)=>a-b)[hist.length>>1];
   zeige(f);
+}
+function pegel(b){ // zeigt, ob das Mikrofon überhaupt etwas hört
+  if(frame%6)return;let q=0;for(let i=0;i<b.length;i+=4)q+=b[i]*b[i];const db=10*Math.log10(q/(b.length/4)+1e-12);
+  const n=Math.max(0,Math.min(10,Math.round((db+70)/5)));$('pegel').textContent='Mikrofon hört: '+'▮'.repeat(n)+'▯'.repeat(10-n);
 }
 function zeige(f){
   const box=$('antwort');
@@ -307,7 +321,7 @@ $('hoeren').onclick=async()=>{
   const o=ctx.createOscillator(),g=ctx.createGain();const re=new Float32Array([0,1,.5,.25,.12,.05]);o.setPeriodicWave(ctx.createPeriodicWave(re,new Float32Array(re.length)));
   o.frequency.value=klingHz(ziel);o.connect(g);g.connect(ctx.destination);const t=ctx.currentTime;
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.25,t+.08);g.gain.setValueAtTime(.25,t+1.3);g.gain.linearRampToValueAtTime(0,t+1.6);
-  hoertZu=false;o.start(t);o.stop(t+1.65);o.onended=()=>{hoertZu=true;hist.length=0;};
+  hoertZu=false;o.start(t);o.stop(t+1.65);o.onended=()=>{hoertZu=true;hist.length=0;};setTimeout(()=>{hoertZu=true;},1900);
 };
 
 setModus('reihe');$('skala').innerHTML=skalaSVG(null);
