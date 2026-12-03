@@ -39,6 +39,7 @@ header h1{font-size:20px;font-weight:500;margin:0 auto 0 0;letter-spacing:-.01em
 .reihe-punkte span{font-size:15px;padding:.25em .5em;border-radius:6px;color:var(--mid)}
 .reihe-punkte span.jetzt{background:var(--ink);color:var(--bg)}
 .reihe-punkte span.fertig{color:var(--ok);text-decoration:line-through}
+.reihe-punkte i.takt{width:1.4px;align-self:stretch;background:var(--line);margin:0 4px}
 
 main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:14px;min-height:0}
 @media (max-width:760px){main{grid-template-columns:1fr}}
@@ -70,10 +71,10 @@ details .einst{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;padd
 </head>
 <body>
 <header>
-  <h1>Hornstimmer <span class="klein">Waldhorn in B · Noten in F</span></h1>
+  <h1>Jingle Bells <span class="klein">Waldhorn in B · Noten in F · c1 bis g1</span></h1>
   <div class="modus" role="group" aria-label="Modus">
-    <button id="m-ton" aria-pressed="true">Ton wählen</button>
-    <button id="m-reihe" aria-pressed="false">Übungsreihe</button>
+    <button id="m-reihe" aria-pressed="true">Lied üben</button>
+    <button id="m-ton" aria-pressed="false">Einzelner Ton</button>
   </div>
   <button id="start" class="voll">Mikrofon starten</button>
 </header>
@@ -116,7 +117,7 @@ details .einst{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;padd
 <script>
 // ===== Daten: Einfach-Horn in B, notiert in F =====
 // m = notierte MIDI-Nummer (c1 = 60). Klingend = notiert − 7 (Quinte tiefer).
-const NOTES=[
+const ALLE_TOENE=[
  {n:'c1',  m:60,s:-2,a:'', v:[],   h:3},
  {n:'d1',  m:62,s:-1,a:'', v:[1,2],h:4, alt:'geht auch mit Ventil 3'},
  {n:'es1', m:63,s:0, a:'b',v:[1],  h:4},
@@ -129,14 +130,23 @@ const NOTES=[
  {n:'h1',  m:71,s:4, a:'', v:[2],  h:6},
  {n:'c2',  m:72,s:5, a:'', v:[],   h:6},
 ];
+// Stand 3.12.2026: nur die fünf Töne aus „Jingle Bells“ (obere Stimme, Heft „Weihnachtslieder“).
+// Die übrigen Töne bleiben oben gespeichert; zum Wiedereinschalten LIED_TOENE erweitern.
+const LIED_TOENE=['c1','d1','e1','f1','g1'];
+const NOTES=ALLE_TOENE.filter(x=>LIED_TOENE.includes(x.n));
 const SILBE={6:'ti',5:'tü',4:'tö',3:'ta'};
 const BY=Object.fromEntries(NOTES.map(x=>[x.n,x]));
+// „|“ = Taktstrich (nur zur Anzeige)
+const JB1='e1 e1 e1 | e1 e1 e1 | e1 g1 c1 d1 | e1';
+const JB2='f1 f1 f1 | f1 e1 e1 | e1 d1 d1 e1 | d1 g1';
+const JB4='f1 f1 f1 | f1 e1 e1 | g1 g1 f1 d1 | c1';
 const REIHEN={
-  'Tonleiter c1 bis c2':'c1 d1 e1 f1 g1 a1 h1 c2 h1 a1 g1 f1 e1 d1 c1',
-  'Offene Töne: ta tö tü ti':'c1 f1 a1 c2 a1 f1 c1',
-  'Gleicher Griff, anderer Ansatz':'e1 h1 e1 es1 g1 b1 g1 es1 d1 fis1 d1',
-  'F-Dur bis c2':'f1 g1 a1 b1 c2 b1 a1 g1 f1',
-  'Zufall (8 Töne)':'*'
+  'Jingle Bells, Teil 1 (Takt 1–4)':JB1,
+  'Jingle Bells, Teil 2 (Takt 5–8)':JB2,
+  'Jingle Bells, Teil 3 (Takt 9–12)':JB1,
+  'Jingle Bells, Teil 4 (Takt 13–16)':JB4,
+  'Jingle Bells, ganzes Lied':[JB1,JB2,JB1,JB4].join(' | '),
+  'Einspielen: die fünf Töne':'c1 d1 e1 f1 g1 | g1 f1 e1 d1 c1'
 };
 const NAMEN=['c','cis','d','es','e','f','fis','g','gis','a','b','h'];
 function notName(m){const o=Math.floor(m/12)-4;const b=NAMEN[((m%12)+12)%12];return o<=0? (o===0?b:b.toUpperCase()) : b+o;}
@@ -181,7 +191,7 @@ function skalaSVG(c){ // c in Cent oder null
 
 // ===== Zustand =====
 const $=id=>document.getElementById(id);
-let modus='ton', ziel=BY['f1'], reiheName=Object.keys(REIHEN)[0], reihe=[], pos=0, fertig=new Set(), treffer=0;
+let modus='ton', ziel=BY['e1'], reiheName=Object.keys(REIHEN)[0], reihe=[], takt=new Set(), pos=0, fertig=new Set(), treffer=0;
 function setZiel(x){
   ziel=x; okSeit=0; hist.length=0; gezaehlt=false;
   $('z-noten').innerHTML=notenSVG(x); $('z-name').textContent=x.n;
@@ -191,12 +201,12 @@ function setZiel(x){
   if(testOsc)testFreq();
 }
 function baueReihe(){
-  const r=REIHEN[reiheName];
-  reihe = r==='*' ? Array.from({length:8},()=>NOTES[Math.floor(Math.random()*NOTES.length)].n) : r.split(' ');
+  reihe=[]; takt=new Set();
+  for(const t of REIHEN[reiheName].split(' ')){ if(t==='|') takt.add(reihe.length); else reihe.push(t); }
   pos=0; fertig=new Set(); zeigePunkte(); setZiel(BY[reihe[0]]);
 }
 function zeigePunkte(){
-  $('punkte').innerHTML=reihe.map((n,i)=>`<span class="${i===pos?'jetzt':fertig.has(i)?'fertig':''}">${n}</span>`).join('');
+  $('punkte').innerHTML=reihe.map((n,i)=>(takt.has(i)?'<i class="takt"></i>':'')+`<span class="${i===pos?'jetzt':fertig.has(i)?'fertig':''}">${n}</span>`).join('');
 }
 function geheZu(i){pos=Math.max(0,Math.min(reihe.length-1,i));zeigePunkte();setZiel(BY[reihe[pos]]);}
 
@@ -298,7 +308,7 @@ $('hoeren').onclick=async()=>{
   hoertZu=false;o.start(t);o.stop(t+1.65);o.onended=()=>{hoertZu=true;hist.length=0;};
 };
 
-setZiel(ziel);$('skala').innerHTML=skalaSVG(null);
+setModus('reihe');$('skala').innerHTML=skalaSVG(null);
 </script>
 </body>
 </html>
