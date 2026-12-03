@@ -71,7 +71,7 @@ details .einst{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;padd
 </head>
 <body>
 <header>
-  <h1>Jingle Bells <span class="klein">Waldhorn in B · Noten in F · c1 bis g1</span></h1>
+  <h1>Jingle Bells <span class="klein">Waldhorn in B · Noten in F · c bis g</span></h1>
   <div class="modus" role="group" aria-label="Modus">
     <button id="m-reihe" aria-pressed="true">Lied üben</button>
     <button id="m-ton" aria-pressed="false">Einzelner Ton</button>
@@ -149,6 +149,7 @@ const REIHEN={
   'Einspielen: die fünf Töne':'c1 d1 e1 f1 g1 | g1 f1 e1 d1 c1'
 };
 const NAMEN=['c','cis','d','es','e','f','fis','g','gis','a','b','h'];
+const anz=n=>String(n).replace(/[0-9]/g,'').toLowerCase(); // Anzeige ohne Oktavzahl (c statt c1)
 function notName(m){const o=Math.floor(m/12)-4;const b=NAMEN[((m%12)+12)%12];return o<=0? (o===0?b:b.toUpperCase()) : b+o;}
 
 let A=440, TOL=25;
@@ -194,7 +195,7 @@ const $=id=>document.getElementById(id);
 let modus='ton', ziel=BY['e1'], reiheName=Object.keys(REIHEN)[0], reihe=[], takt=new Set(), pos=0, fertig=new Set(), treffer=0;
 function setZiel(x){
   ziel=x; okSeit=0; hist.length=0; gezaehlt=false;
-  $('z-noten').innerHTML=notenSVG(x); $('z-name').textContent=x.n;
+  $('z-noten').innerHTML=notenSVG(x); $('z-name').textContent=anz(x.n);
   $('z-ventile').innerHTML=ventilSVG(x.v); $('z-leiter').innerHTML=leiterSVG(x.h);
   $('z-alt').textContent=x.alt||'';
   document.querySelectorAll('#wahl-ton .ton').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===x.n));
@@ -206,11 +207,11 @@ function baueReihe(){
   pos=0; fertig=new Set(); zeigePunkte(); setZiel(BY[reihe[0]]);
 }
 function zeigePunkte(){
-  $('punkte').innerHTML=reihe.map((n,i)=>(takt.has(i)?'<i class="takt"></i>':'')+`<span class="${i===pos?'jetzt':fertig.has(i)?'fertig':''}">${n}</span>`).join('');
+  $('punkte').innerHTML=reihe.map((n,i)=>(takt.has(i)?'<i class="takt"></i>':'')+`<span class="${i===pos?'jetzt':fertig.has(i)?'fertig':''}">${anz(n)}</span>`).join('');
 }
 function geheZu(i){pos=Math.max(0,Math.min(reihe.length-1,i));zeigePunkte();setZiel(BY[reihe[pos]]);}
 
-$('wahl-ton').innerHTML=NOTES.map(x=>`<button class="ton" data-n="${x.n}" aria-pressed="false">${x.n}</button>`).join('');
+$('wahl-ton').innerHTML=NOTES.map(x=>`<button class="ton" data-n="${x.n}" aria-pressed="false">${anz(x.n)}</button>`).join('');
 $('wahl-ton').addEventListener('click',e=>{const b=e.target.closest('.ton');if(b)setZiel(BY[b.dataset.n]);});
 $('reihe').innerHTML=Object.keys(REIHEN).map(k=>`<option>${k}</option>`).join('');
 $('reihe').addEventListener('change',e=>{reiheName=e.target.value;baueReihe();});
@@ -284,7 +285,7 @@ function zeige(f){
   const ziel_f=klingHz(ziel),c=1200*Math.log2(f/ziel_f);
   const gm=Math.round(69+12*Math.log2(f/A))+7, gn=notName(gm);
   $('skala').innerHTML=skalaSVG(c);
-  $('gespielt').textContent=`Du spielst ${gn}  ·  ${c>0?'+':''}${Math.round(c)} Cent`;
+  $('gespielt').textContent=`Du spielst ${anz(gn)}  ·  ${c>0?'+':''}${Math.round(c)} Cent`;
   if(Math.abs(c)<=TOL){
     box.classList.add('ok');$('status').textContent='Getroffen';$('pfeil').textContent=(modus==='reihe'&&fertig.size===reihe.length)?'Reihe geschafft.':'Halte den Ton.';
     if(!okSeit)okSeit=performance.now();
