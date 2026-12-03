@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Hornstimmer</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Music&display=swap">
+<style>
+/* Zwei Felder: links das Ziel (Note, Griff, Ansatz), rechts die Antwort (zu tief / getroffen / zu hoch). Alles andere tritt zurück. */
+:root{
+  --bg:#f6f6f4; --panel:#ffffff; --ink:#151515; --mid:#7b7b78; --line:#d9d9d5;
+  --ok:#1f6b4a; --ok-ink:#ffffff; --off:#151515;
+  --sans:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--panel:#1c1c1c;--ink:#f0f0ee;--mid:#8f8f8b;--line:#353533;--ok:#2f8a62;--ok-ink:#ffffff;color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-text-size-adjust:100%}
+body{display:flex;flex-direction:column;padding-block:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-bottom));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));gap:14px}
+button,select{font:inherit;color:inherit}
+button{background:none;border:1.4px solid var(--ink);border-radius:999px;padding:.5em 1.1em;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+button.voll{background:var(--ink);color:var(--bg)}
+select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.4em .6em}
+
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+header h1{font-size:20px;font-weight:500;margin:0 auto 0 0;letter-spacing:-.01em}
+.klein{font-size:13px;color:var(--mid)}
+.modus{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.modus button{border:0;border-radius:0;padding:.45em 1em}
+.modus button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+
+.wahl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:42px}
+.wahl .ton{min-width:3.2em;padding:.45em .7em}
+.wahl .ton[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.reihe-punkte{display:flex;gap:6px;flex-wrap:wrap}
+.reihe-punkte span{font-size:15px;padding:.25em .5em;border-radius:6px;color:var(--mid)}
+.reihe-punkte span.jetzt{background:var(--ink);color:var(--bg)}
+.reihe-punkte span.fertig{color:var(--ok);text-decoration:line-through}
+
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:14px;min-height:0}
+@media (max-width:760px){main{grid-template-columns:1fr}}
+.feld{background:var(--panel);border-radius:14px;padding:20px;display:flex;flex-direction:column;min-width:0}
+.ziel{gap:10px;align-items:center;justify-content:center}
+.ziel .noten svg{width:min(260px,100%);height:auto}
+.ziel .name{font-size:64px;font-weight:500;line-height:1;letter-spacing:-.02em}
+.ziel .griff{display:flex;align-items:center;gap:28px;margin-top:6px}
+.ziel .griff svg.v{width:150px}
+.ziel .griff svg.l{width:62px}
+.ziel .knoepfe{display:flex;gap:8px;margin-top:8px}
+
+.antwort{justify-content:center;align-items:center;gap:18px;transition:background .15s}
+.antwort.ok{background:var(--ok);color:var(--ok-ink)}
+.status{font-size:clamp(44px,9vw,104px);font-weight:500;letter-spacing:-.02em;line-height:1;text-align:center}
+.pfeil{font-size:22px;text-align:center;min-height:1.3em}
+.skala{width:100%;max-width:560px}
+.skala svg{width:100%;height:auto;display:block}
+.gespielt{font-size:20px;text-align:center;min-height:1.4em}
+.treffer{font-size:15px;opacity:.75}
+.hinweis{font-size:14px;color:var(--mid);text-align:center;max-width:36em;line-height:1.45}
+.antwort.ok .hinweis{color:inherit}
+
+details{font-size:14px}
+details summary{cursor:pointer;color:var(--mid)}
+details .einst{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;padding-top:10px}
+@media (prefers-reduced-motion:reduce){.antwort{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hornstimmer <span class="klein">Waldhorn in B · Noten in F</span></h1>
+  <div class="modus" role="group" aria-label="Modus">
+    <button id="m-ton" aria-pressed="true">Ton wählen</button>
+    <button id="m-reihe" aria-pressed="false">Übungsreihe</button>
+  </div>
+  <button id="start" class="voll">Mikrofon starten</button>
+</header>
+
+<div class="wahl" id="wahl-ton"></div>
+<div class="wahl" id="wahl-reihe" hidden>
+  <select id="reihe" aria-label="Übungsreihe"></select>
+  <div class="reihe-punkte" id="punkte"></div>
+  <button id="zurueck" aria-label="Vorheriger Ton">←</button>
+  <button id="weiter" aria-label="Nächster Ton">→</button>
+</div>
+
+<main>
+  <section class="feld ziel" aria-label="Zielton">
+    <div class="noten" id="z-noten"></div>
+    <div class="name" id="z-name"></div>
+    <div class="griff"><div id="z-ventile"></div><div id="z-leiter"></div></div>
+    <div class="klein" id="z-alt"></div>
+    <div class="knoepfe"><button id="hoeren">Ton anhören</button></div>
+  </section>
+  <section class="feld antwort" id="antwort" aria-live="polite">
+    <div class="status" id="status">Bereit</div>
+    <div class="pfeil" id="pfeil">Tippe auf „Mikrofon starten“.</div>
+    <div class="skala" id="skala"></div>
+    <div class="gespielt" id="gespielt"></div>
+    <div class="treffer" id="treffer"></div>
+    <div class="hinweis" id="hinweis">Das Mikrofon bleibt auf diesem Gerät. Es wird nichts aufgenommen oder hochgeladen.</div>
+  </section>
+</main>
+
+<details>
+  <summary>Einstellungen</summary>
+  <div class="einst">
+    <label>Kammerton a <select id="kammerton"><option>440</option><option>442</option><option>443</option></select> Hz</label>
+    <label>Genauigkeit <select id="toleranz"><option value="35">locker (±35 Cent)</option><option value="25" selected>normal (±25 Cent)</option><option value="15">genau (±15 Cent)</option></select></label>
+    <label>Testton <select id="testton"><option value="">aus</option><option value="0">Zielton genau</option><option value="-45">Zielton zu tief</option><option value="40">Zielton zu hoch</option><option value="500">falscher Naturton (höher)</option></select></label>
+  </div>
+</details>
+
+<script>
+// ===== Daten: Einfach-Horn in B, notiert in F =====
+// m = notierte MIDI-Nummer (c1 = 60). Klingend = notiert − 7 (Quinte tiefer).
+const NOTES=[
+ {n:'c1',  m:60,s:-2,a:'', v:[],   h:3},
+ {n:'d1',  m:62,s:-1,a:'', v:[1,2],h:4, alt:'geht auch mit Ventil 3'},
+ {n:'es1', m:63,s:0, a:'b',v:[1],  h:4},
+ {n:'e1',  m:64,s:0, a:'', v:[2],  h:4},
+ {n:'f1',  m:65,s:1, a:'', v:[],   h:4},
+ {n:'fis1',m:66,s:1, a:'#',v:[1,2],h:5, alt:'geht auch mit Ventil 3'},
+ {n:'g1',  m:67,s:2, a:'', v:[1],  h:5},
+ {n:'a1',  m:69,s:3, a:'', v:[],   h:5},
+ {n:'b1',  m:70,s:4, a:'b',v:[1],  h:6},
+ {n:'h1',  m:71,s:4, a:'', v:[2],  h:6},
+ {n:'c2',  m:72,s:5, a:'', v:[],   h:6},
+];
+const SILBE={6:'ti',5:'tü',4:'tö',3:'ta'};
+const BY=Object.fromEntries(NOTES.map(x=>[x.n,x]));
+const REIHEN={
+  'Tonleiter c1 bis c2':'c1 d1 e1 f1 g1 a1 h1 c2 h1 a1 g1 f1 e1 d1 c1',
+  'Offene Töne: ta tö tü ti':'c1 f1 a1 c2 a1 f1 c1',
+  'Gleicher Griff, anderer Ansatz':'e1 h1 e1 es1 g1 b1 g1 es1 d1 fis1 d1',
+  'F-Dur bis c2':'f1 g1 a1 b1 c2 b1 a1 g1 f1',
+  'Zufall (8 Töne)':'*'
+};
+const NAMEN=['c','cis','d','es','e','f','fis','g','gis','a','b','h'];
+function notName(m){const o=Math.floor(m/12)-4;const b=NAMEN[((m%12)+12)%12];return o<=0? (o===0?b:b.toUpperCase()) : b+o;}
+
+let A=440, TOL=25;
+const klingHz=x=>A*Math.pow(2,((x.m-7)-69)/12);
+
+// ===== Grafiken =====
+function notenSVG(x){
+  const yb=60,g=8,y=yb-x.s*g/2,nx=84;let s=`<svg viewBox="0 0 120 84" role="img" aria-label="Note ${x.n}">`;
+  for(let i=0;i<5;i++) s+=`<line x1="2" x2="118" y1="${yb-i*g}" y2="${yb-i*g}" stroke="currentColor" stroke-width="1"/>`;
+  s+=`<text x="5" y="${yb-g}" font-family="Noto Music, Apple Symbols, serif" font-size="47" fill="currentColor">\u{1D11E}</text>`;
+  if(x.s<=-2) s+=`<line x1="${nx-11}" x2="${nx+11}" y1="${yb+g}" y2="${yb+g}" stroke="currentColor" stroke-width="1.3"/>`;
+  if(x.a==='#'){const cx=nx-17;s+=`<g stroke="currentColor"><line x1="${cx-2}" x2="${cx-2}" y1="${y-9}" y2="${y+10}" stroke-width="1.1"/><line x1="${cx+2.2}" x2="${cx+2.2}" y1="${y-10}" y2="${y+9}" stroke-width="1.1"/><line x1="${cx-5}" x2="${cx+5.2}" y1="${y-2}" y2="${y-4.4}" stroke-width="2.4"/><line x1="${cx-5}" x2="${cx+5.2}" y1="${y+4.4}" y2="${y+2}" stroke-width="2.4"/></g>`;}
+  if(x.a==='b'){const cx=nx-16;s+=`<g stroke="currentColor" fill="none"><line x1="${cx-3}" x2="${cx-3}" y1="${y-15}" y2="${y+4.5}" stroke-width="1.2"/><path d="M${cx-3} ${y+4.5} C${cx+6} ${y-.5} ${cx+5} ${y-6.5} ${cx-3} ${y-1.5}" stroke-width="1.7"/></g>`;}
+  s+=`<g transform="translate(${nx} ${y})"><ellipse rx="6.6" ry="4.4" fill="currentColor"/><ellipse rx="3.4" ry="2.3" transform="rotate(-38)" fill="var(--panel)"/></g>`;
+  return s+'</svg>';
+}
+function ventilSVG(v){
+  let s=`<svg class="v" viewBox="0 0 88 30" role="img" aria-label="Ventile ${v.length?v.join(' und '):'keins'} drücken" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="12" font-weight="500" text-anchor="middle">`;
+  [1,2,3].forEach((k,i)=>{const cx=15+i*29,on=v.includes(k);
+    s+=`<circle cx="${cx}" cy="15" r="12" fill="${on?'currentColor':'none'}" stroke="currentColor" stroke-width="1.4"/><text x="${cx}" y="19.3" fill="${on?'var(--panel)':'currentColor'}">${k}</text>`;});
+  return s+'</svg>';
+}
+function leiterSVG(h){
+  let s=`<svg class="l" viewBox="0 0 50 62" role="img" aria-label="Ansatz ${SILBE[h]}" font-family="Helvetica Neue,Helvetica,Arial,sans-serif">`;
+  [6,5,4,3].forEach((k,i)=>{const y=9+i*15,on=k===h;
+    s+=`<line x1="22" x2="48" y1="${y}" y2="${y}" stroke="${on?'currentColor':'var(--line)'}" stroke-width="${on?5:1.2}"/><text x="0" y="${y+4}" font-size="${on?12:10}" font-weight="${on?600:400}" fill="${on?'currentColor':'var(--mid)'}">${SILBE[k]}</text>`;});
+  return s+'</svg>';
+}
+function skalaSVG(c){ // c in Cent oder null
+  const w=400,mid=200,sc=3.2; // ±60 Cent sichtbar
+  const t=TOL*sc;
+  let s=`<svg viewBox="0 0 ${w} 58" aria-hidden="true" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" text-anchor="middle">`;
+  s+=`<rect x="${mid-t}" y="8" width="${2*t}" height="28" rx="4" fill="currentColor" opacity=".12"/>`;
+  s+=`<line x1="8" x2="${w-8}" y1="22" y2="22" stroke="currentColor" stroke-width="1" opacity=".4"/>`;
+  for(const k of [-50,-25,0,25,50]) s+=`<line x1="${mid+k*sc}" x2="${mid+k*sc}" y1="${k?16:10}" y2="${k?28:34}" stroke="currentColor" stroke-width="${k?1:1.6}" opacity="${k?.5:1}"/>`;
+  s+=`<text x="${mid-50*sc}" y="52" fill="currentColor" opacity=".6">tiefer</text><text x="${mid+50*sc}" y="52" fill="currentColor" opacity=".6">höher</text>`;
+  if(c!==null){const x=mid+Math.max(-60,Math.min(60,c))*sc;s+=`<circle cx="${x}" cy="22" r="9" fill="currentColor"/>`;}
+  return s+'</svg>';
+}
+
+// ===== Zustand =====
+const $=id=>document.getElementById(id);
+let modus='ton', ziel=BY['f1'], reiheName=Object.keys(REIHEN)[0], reihe=[], pos=0, fertig=new Set(), treffer=0;
+function setZiel(x){
+  ziel=x; okSeit=0; hist.length=0; gezaehlt=false;
+  $('z-noten').innerHTML=notenSVG(x); $('z-name').textContent=x.n;
+  $('z-ventile').innerHTML=ventilSVG(x.v); $('z-leiter').innerHTML=leiterSVG(x.h);
+  $('z-alt').textContent=x.alt||'';
+  document.querySelectorAll('#wahl-ton .ton').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===x.n));
+  if(testOsc)testFreq();
+}
+function baueReihe(){
+  const r=REIHEN[reiheName];
+  reihe = r==='*' ? Array.from({length:8},()=>NOTES[Math.floor(Math.random()*NOTES.length)].n) : r.split(' ');
+  pos=0; fertig=new Set(); zeigePunkte(); setZiel(BY[reihe[0]]);
+}
+function zeigePunkte(){
+  $('punkte').innerHTML=reihe.map((n,i)=>`<span class="${i===pos?'jetzt':fertig.has(i)?'fertig':''}">${n}</span>`).join('');
+}
+function geheZu(i){pos=Math.max(0,Math.min(reihe.length-1,i));zeigePunkte();setZiel(BY[reihe[pos]]);}
+
+$('wahl-ton').innerHTML=NOTES.map(x=>`<button class="ton" data-n="${x.n}" aria-pressed="false">${x.n}</button>`).join('');
+$('wahl-ton').addEventListener('click',e=>{const b=e.target.closest('.ton');if(b)setZiel(BY[b.dataset.n]);});
+$('reihe').innerHTML=Object.keys(REIHEN).map(k=>`<option>${k}</option>`).join('');
+$('reihe').addEventListener('change',e=>{reiheName=e.target.value;baueReihe();});
+$('zurueck').onclick=()=>geheZu(pos-1); $('weiter').onclick=()=>geheZu(pos+1);
+function setModus(m){modus=m;$('m-ton').setAttribute('aria-pressed',m==='ton');$('m-reihe').setAttribute('aria-pressed',m==='reihe');
+  $('wahl-ton').hidden=m!=='ton';$('wahl-reihe').hidden=m!=='reihe'; if(m==='reihe')baueReihe(); else setZiel(ziel);}
+$('m-ton').onclick=()=>setModus('ton'); $('m-reihe').onclick=()=>setModus('reihe');
+$('kammerton').onchange=e=>{A=+e.target.value;if(testOsc)testFreq();};
+$('toleranz').onchange=e=>{TOL=+e.target.value;};
+try{const k=localStorage.getItem('horn-a');if(k){A=+k;$('kammerton').value=k;}}catch(e){}
+$('kammerton').addEventListener('change',e=>{try{localStorage.setItem('horn-a',e.target.value)}catch(_){}});
+
+// ===== Tonerkennung (McLeod-Methode, läuft nur im Browser) =====
+function erkenne(buf,sr){
+  const N=buf.length;let rms=0;for(let i=0;i<N;i++)rms+=buf[i]*buf[i];rms=Math.sqrt(rms/N);
+  if(rms<0.006)return null;
+  const maxLag=Math.min(Math.floor(sr/55),N>>1);const nsdf=new Float32Array(maxLag+2);
+  for(let t=0;t<=maxLag+1;t++){let ac=0,m=0;for(let i=0;i<N-t;i++){const a=buf[i],b=buf[i+t];ac+=a*b;m+=a*a+b*b;}nsdf[t]=m>0?2*ac/m:0;}
+  let t=1;while(t<maxLag&&nsdf[t]>0)t++;
+  const peaks=[];let best=-1,bv=-1,pos=false;
+  for(;t<=maxLag;t++){if(nsdf[t]>0){if(!pos||nsdf[t]>bv){best=t;bv=nsdf[t];}pos=true;}else if(pos){peaks.push([best,bv]);pos=false;bv=-1;}}
+  if(pos)peaks.push([best,bv]);
+  if(!peaks.length)return null;
+  const mx=Math.max(...peaks.map(p=>p[1]));const p=peaks.find(p=>p[1]>=0.9*mx);
+  const i=p[0],a=nsdf[i-1],b=nsdf[i],c=nsdf[i+1],d=a-2*b+c,sh=d?0.5*(a-c)/d:0;
+  return {f:sr/(i+sh),klar:p[1],rms};
+}
+window.hornErkenne=erkenne; // für Tests
+
+let ctx=null,an=null,buf=null,quelle=null,stream=null,testOsc=null,laeuft=false,hoertZu=true;
+const hist=[];let okSeit=0,gezaehlt=false,frame=0;
+async function start(){
+  if(laeuft){stop();return;}
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+  an=ctx.createAnalyser();an.fftSize=2048;buf=new Float32Array(an.fftSize);
+  if($('testton').value===''){
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});}
+    catch(e){$('status').textContent='Kein Mikrofon';$('pfeil').textContent='Bitte den Mikrofonzugriff im Browser erlauben und die Seite neu laden.';return;}
+    quelle=ctx.createMediaStreamSource(stream);quelle.connect(an);
+  } else testFreq();
+  laeuft=true;$('start').textContent='Stopp';$('start').classList.remove('voll');
+  $('status').textContent='Spiel den Ton';$('pfeil').textContent='';
+  try{wake=await navigator.wakeLock?.request('screen');}catch(e){}
+  loop();
+}
+let wake=null;
+function stop(){laeuft=false;stream?.getTracks().forEach(t=>t.stop());stream=null;quelle?.disconnect();quelle=null;if(testOsc){testOsc.stop();testOsc=null;}
+  try{wake?.release()}catch(e){};$('start').textContent='Mikrofon starten';$('start').classList.add('voll');zeige(null);$('status').textContent='Pause';$('pfeil').textContent='';}
+function testFreq(){ // erzeugter Ton mit Obertönen statt Mikrofon
+  const off=+$('testton').value;// 500 = gleicher Griff, nächsthöherer Naturton (typischer Anfängerfehler)
+  const f=off===500?klingHz(ziel)*(ziel.h+1)/ziel.h:klingHz(ziel)*Math.pow(2,off/1200);
+  if(!testOsc){testOsc=ctx.createOscillator();const re=new Float32Array([0,1,.7,.5,.35,.2,.12,.08]),im=new Float32Array(re.length);testOsc.setPeriodicWave(ctx.createPeriodicWave(re,im));testOsc.connect(an);testOsc.start();}
+  testOsc.frequency.value=f;
+}
+$('testton').onchange=()=>{if(laeuft){stop();start();}};
+$('start').onclick=start;
+
+function loop(){
+  if(!laeuft)return;requestAnimationFrame(loop);
+  if(++frame%2)return; // ca. 30 Messungen pro Sekunde
+  if(!hoertZu){return;}
+  an.getFloatTimeDomainData(buf);const r=erkenne(buf,ctx.sampleRate);
+  if(!r||r.klar<0.8){hist.length=0;okSeit=0;zeige(null);return;}
+  hist.push(r.f);if(hist.length>5)hist.shift();
+  const f=[...hist].sort((a,b)=>a-b)[hist.length>>1];
+  zeige(f);
+}
+function zeige(f){
+  const box=$('antwort');
+  if(f===null){box.classList.remove('ok');$('skala').innerHTML=skalaSVG(null);$('gespielt').textContent='';if(laeuft){$('status').textContent='Spiel den Ton';$('pfeil').textContent='';}return;}
+  const ziel_f=klingHz(ziel),c=1200*Math.log2(f/ziel_f);
+  const gm=Math.round(69+12*Math.log2(f/A))+7, gn=notName(gm);
+  $('skala').innerHTML=skalaSVG(c);
+  $('gespielt').textContent=`Du spielst ${gn}  ·  ${c>0?'+':''}${Math.round(c)} Cent`;
+  if(Math.abs(c)<=TOL){
+    box.classList.add('ok');$('status').textContent='Getroffen';$('pfeil').textContent=(modus==='reihe'&&fertig.size===reihe.length)?'Reihe geschafft.':'Halte den Ton.';
+    if(!okSeit)okSeit=performance.now();
+    if(!gezaehlt&&performance.now()-okSeit>700){gezaehlt=true;treffer++;$('treffer').textContent=`Treffer heute: ${treffer}`;
+      if(modus==='reihe'){fertig.add(pos);zeigePunkte();if(pos<reihe.length-1)setTimeout(()=>geheZu(pos+1),900);}}
+  } else {
+    box.classList.remove('ok');okSeit=0;
+    const tief=c<0;$('status').textContent=tief?'Zu tief':'Zu hoch';
+    if(Math.abs(c)>150){ // anderer Ton, meist falscher Naturton oder Griff
+      $('pfeil').textContent=`${tief?'↑':'↓'}  Griff prüfen, dann Ansatz ${tief?'fester':'lockerer'}: „${SILBE[ziel.h]}“`;
+    } else $('pfeil').textContent=tief?'↑  etwas fester / Hand im Trichter öffnen':'↓  etwas lockerer / Hand tiefer in den Trichter';
+  }
+}
+
+// ===== Ton anhören (klingende Tonhöhe) =====
+$('hoeren').onclick=async()=>{
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+  const o=ctx.createOscillator(),g=ctx.createGain();const re=new Float32Array([0,1,.5,.25,.12,.05]);o.setPeriodicWave(ctx.createPeriodicWave(re,new Float32Array(re.length)));
+  o.frequency.value=klingHz(ziel);o.connect(g);g.connect(ctx.destination);const t=ctx.currentTime;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.25,t+.08);g.gain.setValueAtTime(.25,t+1.3);g.gain.linearRampToValueAtTime(0,t+1.6);
+  hoertZu=false;o.start(t);o.stop(t+1.65);o.onended=()=>{hoertZu=true;hist.length=0;};
+};
+
+setZiel(ziel);$('skala').innerHTML=skalaSVG(null);
+</script>
+</body>
+</html>
