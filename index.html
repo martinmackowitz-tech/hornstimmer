@@ -40,6 +40,14 @@ header h1{font-size:20px;font-weight:500;margin:0 auto 0 0;letter-spacing:-.01em
 .reihe-punkte span{font-size:15px;padding:.25em .5em;border-radius:6px;color:var(--mid)}
 .reihe-punkte span.jetzt{background:var(--ink);color:var(--bg)}
 .reihe-punkte span.fertig{color:var(--ok);text-decoration:line-through}
+.metro{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.metro input[type=range]{width:150px;vertical-align:middle}
+.metro button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.schlaege{display:flex;gap:7px}
+.schlaege span{width:15px;height:15px;border-radius:50%;border:1.4px solid var(--ink)}
+.schlaege span.an{background:var(--ink)}
+.schlaege span.eins.an{background:var(--ok);border-color:var(--ok)}
+#zaehl{font-size:15px;font-weight:600;min-width:7em}
 .reihe-punkte i.takt{width:1.4px;align-self:stretch;background:var(--line);margin:0 4px}
 
 main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:14px;min-height:0}
@@ -88,11 +96,19 @@ details .einst{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;padd
   <button id="weiter" aria-label="Nächster Ton">→</button>
 </div>
 
+<div class="metro" id="metro">
+  <button id="metro-start" aria-pressed="false">♩ Metronom</button>
+  <label class="klein">Tempo <input type="range" id="bpm" min="40" max="120" step="4" value="60"> <b id="bpm-z">60</b></label>
+  <div class="schlaege" id="schlaege" aria-hidden="true"><span class="eins"></span><span></span><span></span><span></span></div>
+  <span id="zaehl"></span>
+  <label class="klein" id="mit-label"><input type="checkbox" id="mitspielen" checked> Noten laufen im Takt mit</label>
+</div>
+
 <main>
   <section class="feld ziel" aria-label="Zielton">
     <div class="noten" id="z-noten"></div>
     <div class="name" id="z-name"></div>
-    <div class="griff"><div id="z-ventile"></div><div id="z-leiter"></div></div>
+    <div class="griff"><div id="z-ventile"></div></div>
     <div class="klein" id="z-alt"></div>
     <div class="knoepfe"><button id="hoeren">Ton anhören</button></div>
   </section>
@@ -138,17 +154,17 @@ const LIED_TOENE=['c1','d1','e1','f1','g1'];
 const NOTES=ALLE_TOENE.filter(x=>LIED_TOENE.includes(x.n));
 const SILBE={6:'ti',5:'tü',4:'tö',3:'ta'};
 const BY=Object.fromEntries(NOTES.map(x=>[x.n,x]));
-// „|“ = Taktstrich (nur zur Anzeige)
-const JB1='e1 e1 e1 | e1 e1 e1 | e1 g1 c1 d1 | e1';
-const JB2='f1 f1 f1 | f1 e1 e1 | e1 d1 d1 e1 | d1 g1';
-const JB4='f1 f1 f1 | f1 e1 e1 | g1 g1 f1 d1 | c1';
+// „|“ = Taktstrich. Notenwert hinter dem Doppelpunkt: :2 = Halbe, :4 = Ganze, ohne = Viertel.
+const JB1='e1 e1 e1:2 | e1 e1 e1:2 | e1 g1 c1 d1 | e1:4';
+const JB2='f1 f1 f1:2 | f1 e1 e1:2 | e1 d1 d1 e1 | d1:2 g1:2';
+const JB4='f1 f1 f1:2 | f1 e1 e1:2 | g1 g1 f1 d1 | c1:4';
 const REIHEN={
   'Jingle Bells, Teil 1 (Takt 1–4)':JB1,
   'Jingle Bells, Teil 2 (Takt 5–8)':JB2,
   'Jingle Bells, Teil 3 (Takt 9–12)':JB1,
   'Jingle Bells, Teil 4 (Takt 13–16)':JB4,
   'Jingle Bells, ganzes Lied':[JB1,JB2,JB1,JB4].join(' | '),
-  'Einspielen: die fünf Töne':'c1 d1 e1 f1 g1 | g1 f1 e1 d1 c1'
+  'Einspielen: die fünf Töne':'c1:2 d1:2 | e1:2 f1:2 | g1:4 | f1:2 e1:2 | d1:2 c1:2'
 };
 const NAMEN=['c','cis','d','es','e','f','fis','g','gis','a','b','h'];
 const anz=n=>String(n).replace(/[0-9]/g,'').toLowerCase(); // Anzeige ohne Oktavzahl (c statt c1)
@@ -194,32 +210,32 @@ function skalaSVG(c){ // c in Cent oder null
 
 // ===== Zustand =====
 const $=id=>document.getElementById(id);
-let modus='ton', ziel=BY['e1'], reiheName=Object.keys(REIHEN)[0], reihe=[], takt=new Set(), pos=0, fertig=new Set(), treffer=0;
+let modus='ton', ziel=BY['e1'], reiheName=Object.keys(REIHEN)[0], reihe=[], dauer=[], takt=new Set(), pos=0, fertig=new Set(), treffer=0;
 function setZiel(x){
   ziel=x; okSeit=0; hist.length=0; gezaehlt=false;
   $('z-noten').innerHTML=notenSVG(x); $('z-name').textContent=anz(x.n);
-  $('z-ventile').innerHTML=ventilSVG(x.v); $('z-leiter').innerHTML=leiterSVG(x.h);
+  $('z-ventile').innerHTML=ventilSVG(x.v);
   $('z-alt').textContent=x.alt||'';
   document.querySelectorAll('#wahl-ton .ton').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===x.n));
   if(testOsc)testFreq();
 }
 function baueReihe(){
-  reihe=[]; takt=new Set();
-  for(const t of REIHEN[reiheName].split(' ')){ if(t==='|') takt.add(reihe.length); else reihe.push(t); }
+  reihe=[]; dauer=[]; takt=new Set();
+  for(const t of REIHEN[reiheName].split(' ')){ if(t==='|'){takt.add(reihe.length);continue;} const [n,d]=t.split(':'); reihe.push(n); dauer.push(+d||1); }
   pos=0; fertig=new Set(); zeigePunkte(); setZiel(BY[reihe[0]]);
 }
 function zeigePunkte(){
-  $('punkte').innerHTML=reihe.map((n,i)=>(takt.has(i)?'<i class="takt"></i>':'')+`<span class="${i===pos?'jetzt':fertig.has(i)?'fertig':''}">${anz(n)}</span>`).join('');
+  $('punkte').innerHTML=reihe.map((n,i)=>(takt.has(i)?'<i class="takt"></i>':'')+`<span class="${i===pos?'jetzt':fertig.has(i)?'fertig':''}" style="min-width:${(dauer[i]*1.5).toFixed(1)}em">${anz(n)}</span>`).join('');
 }
 function geheZu(i){pos=Math.max(0,Math.min(reihe.length-1,i));zeigePunkte();setZiel(BY[reihe[pos]]);}
 
 $('wahl-ton').innerHTML=NOTES.map(x=>`<button class="ton" data-n="${x.n}" aria-pressed="false">${anz(x.n)}</button>`).join('');
 $('wahl-ton').addEventListener('click',e=>{const b=e.target.closest('.ton');if(b)setZiel(BY[b.dataset.n]);});
 $('reihe').innerHTML=Object.keys(REIHEN).map(k=>`<option>${k}</option>`).join('');
-$('reihe').addEventListener('change',e=>{reiheName=e.target.value;baueReihe();});
+$('reihe').addEventListener('change',e=>{if(metroAn)metroStop();reiheName=e.target.value;baueReihe();});
 $('zurueck').onclick=()=>geheZu(pos-1); $('weiter').onclick=()=>geheZu(pos+1);
 function setModus(m){modus=m;$('m-ton').setAttribute('aria-pressed',m==='ton');$('m-reihe').setAttribute('aria-pressed',m==='reihe');
-  $('wahl-ton').hidden=m!=='ton';$('wahl-reihe').hidden=m!=='reihe'; if(m==='reihe')baueReihe(); else setZiel(ziel);}
+  $('wahl-ton').hidden=m!=='ton';$('wahl-reihe').hidden=m!=='reihe';$('mit-label').hidden=m!=='reihe';if(metroAn)metroStop(); if(m==='reihe')baueReihe(); else setZiel(ziel);}
 $('m-ton').onclick=()=>setModus('ton'); $('m-reihe').onclick=()=>setModus('reihe');
 $('kammerton').onchange=e=>{A=+e.target.value;if(testOsc)testFreq();};
 $('toleranz').onchange=e=>{TOL=+e.target.value;};
@@ -284,6 +300,7 @@ function loop(){
   if(!laeuft)return;requestAnimationFrame(loop);
   if(++frame%2)return; // ca. 30 Messungen pro Sekunde
   if(!hoertZu){return;}
+  if(klicks.length){const jetzt=ctx.currentTime;klicks=klicks.filter(t=>t>jetzt-0.15);if(klicks.some(t=>jetzt>=t-0.01&&jetzt<t+0.09))return;} // Metronom-Klick überhören
   an.getFloatTimeDomainData(buf);pegel(buf);const r=erkenne(buf,ctx.sampleRate);
   if(!r||r.klar<0.7){hist.length=0;okSeit=0;zeige(null);return;}
   hist.push(r.f);if(hist.length>5)hist.shift();
@@ -304,15 +321,51 @@ function zeige(f){
   if(Math.abs(c)<=TOL){
     box.classList.add('ok');$('status').textContent='Getroffen';$('pfeil').textContent=(modus==='reihe'&&fertig.size===reihe.length)?'Reihe geschafft.':'Halte den Ton.';
     if(!okSeit)okSeit=performance.now();
-    if(!gezaehlt&&performance.now()-okSeit>700){gezaehlt=true;treffer++;$('treffer').textContent=`Treffer heute: ${treffer}`;
-      if(modus==='reihe'){fertig.add(pos);zeigePunkte();if(pos<reihe.length-1)setTimeout(()=>geheZu(pos+1),900);}}
+    if(!gezaehlt&&performance.now()-okSeit>(mitLauf?150:700)){gezaehlt=true;treffer++;$('treffer').textContent=`Treffer heute: ${treffer}`;
+      if(modus==='reihe'){fertig.add(pos);zeigePunkte();if(!mitLauf&&pos<reihe.length-1)weiterT=setTimeout(()=>{if(!mitLauf)geheZu(pos+1);},900);}}
   } else {
     box.classList.remove('ok');okSeit=0;
     const tief=c<0;$('status').textContent=tief?'Zu tief':'Zu hoch';
     if(Math.abs(c)>150){ // anderer Ton, meist falscher Naturton oder Griff
-      $('pfeil').textContent=`${tief?'↑':'↓'}  Griff prüfen, dann Ansatz ${tief?'fester':'lockerer'}: „${SILBE[ziel.h]}“`;
+      $('pfeil').textContent=`${tief?'↑':'↓'}  Griff prüfen, dann Ansatz ${tief?'fester':'lockerer'}`;
     } else $('pfeil').textContent=tief?'↑  etwas fester / Hand im Trichter öffnen':'↓  etwas lockerer / Hand tiefer in den Trichter';
   }
+}
+
+// ===== Metronom (4/4, Betonung auf 1). Mit „Noten laufen im Takt mit“ springt der Zielton im Rhythmus des Liedes weiter. =====
+let weiterT=null,metroAn=false,naechster=0,schlag=0,metroIv=null,klicks=[],mitLauf=false,noteStart=[],gesamt=0;
+const bpm=()=>+$('bpm').value;
+$('bpm').oninput=e=>{$('bpm-z').textContent=e.target.value;try{localStorage.setItem('horn-bpm',e.target.value)}catch(_){}};
+try{const b=localStorage.getItem('horn-bpm');if(b){$('bpm').value=b;$('bpm-z').textContent=b;}}catch(e){}
+function klick(t,betont){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=betont?1760:1320;o.connect(g);g.connect(ctx.destination);
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(betont?0.6:0.35,t+0.003);g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);o.start(t);o.stop(t+0.06);klicks.push(t);}
+function planen(){ // plant die Klicks 150 ms voraus, damit der Takt auch bei ruckelnder Anzeige genau bleibt
+  while(naechster<ctx.currentTime+0.15){const s=schlag,t=naechster;klick(t,s%4===0);
+    setTimeout(()=>aufSchlag(s),Math.max(0,(t-ctx.currentTime)*1000));naechster+=60/bpm();schlag++;}
+}
+async function metroStart(){
+  ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();try{await ctx.resume();}catch(e){}
+  clearTimeout(weiterT);metroAn=true;schlag=0;klicks=[];naechster=ctx.currentTime+0.12;
+  mitLauf=modus==='reihe'&&$('mitspielen').checked;
+  if(mitLauf){fertig=new Set();noteStart=[];let b=4;for(const d of dauer){noteStart.push(b);b+=d;}gesamt=b;geheZu(0);}
+  $('metro-start').setAttribute('aria-pressed','true');$('metro-start').textContent='■ Stopp';
+  planen();metroIv=setInterval(planen,25);
+}
+function metroStop(text){
+  metroAn=false;mitLauf=false;clearInterval(metroIv);metroIv=null;
+  document.querySelectorAll('#schlaege span').forEach(x=>x.classList.remove('an'));
+  $('metro-start').setAttribute('aria-pressed','false');$('metro-start').textContent='♩ Metronom';$('zaehl').textContent=text||'';
+}
+$('metro-start').onclick=()=>metroAn?metroStop():metroStart();
+function aufSchlag(s){
+  if(!metroAn)return;
+  document.querySelectorAll('#schlaege span').forEach((x,i)=>x.classList.toggle('an',i===s%4));
+  if(!mitLauf){$('zaehl').textContent='';return;}
+  if(s<4){$('zaehl').textContent='Einzählen '+(s+1);return;}
+  if(s>=gesamt){metroStop(`Fertig: ${fertig.size} von ${reihe.length} getroffen`);return;}
+  $('zaehl').textContent='';
+  let i=noteStart.length-1;while(i>0&&noteStart[i]>s)i--;
+  if(i!==pos)geheZu(i);
 }
 
 // ===== Ton anhören (klingende Tonhöhe) =====
