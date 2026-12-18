@@ -136,6 +136,7 @@ select{font:inherit;background:var(--panel);color:var(--ink);border:1px solid va
     <label>Testton <select id="testton"><option value="">aus (Mikrofon)</option><option value="0">spielt richtig</option><option value="-35">spielt etwas zu tief</option><option value="200">spielt falschen Ton</option></select></label>
   </div>
   <p>Das Mikrofon bleibt auf diesem Gerät. Es wird nichts aufgenommen oder hochgeladen.</p>
+  <p>Fassung 4.1 vom 18.12.2026</p>
 </details>
 
 <script>
@@ -258,11 +259,14 @@ function nadelSVG(c){
 }
 
 // ===== Audio =====
-let ctx=null, an=null, buf=null, mikro=null, quelle=null, testOsc=null, testGain=null, wl=null;
+let ctx=null, an=null, buf=null, mikro=null, quelle=null, testOsc=null, testGain=null, wl=null, nullSeit=0;
 function audio(){ // muss im Tipp-Ereignis aufgerufen werden (iPad/iPhone)
+  // iOS: Nach Bildschirmsperre, Anruf oder einer anderen Ton-App bleibt ein alter Audio-Kontext
+  // oft "unterbrochen" und resume() hängt. Darum: alles, was nicht läuft, wegwerfen und frisch anlegen.
+  if(ctx&&ctx.state!=='running'){try{ctx.close();}catch(e){} ctx=null; an=null;}
   if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();
-    ctx.onstatechange=()=>{if(ctx.state!=='running'&&(laeuft||vorspielLaeuft))ctx.resume().catch(()=>{});};}
-  return ctx.resume().catch(()=>{});
+    ctx.onstatechange=()=>{if(ctx&&ctx.state!=='running'&&ctx.state!=='closed'&&(laeuft||vorspielLaeuft))ctx.resume().catch(()=>{});};}
+  return Promise.race([ctx.resume().catch(()=>{}),new Promise(r=>setTimeout(r,1500))]);
 }
 async function mikroAn(){
   const weckt=audio();
@@ -273,8 +277,11 @@ async function mikroAn(){
     try{mikro=await navigator.mediaDevices.getUserMedia({audio:true});}
     catch(e2){fehler(e2.name==='NotAllowedError'?'Das Mikrofon ist gesperrt. iPad: Einstellungen → Safari → Mikrofon → Erlauben. Dann die Seite neu laden.':'Das Mikrofon geht nicht ('+e2.name+'). Seite neu laden und nochmal tippen.');return false;}
   }
-  await weckt; if(ctx.state!=='running'){try{await ctx.resume();}catch(e){}}
-  baueAnalyser(); quelle=ctx.createMediaStreamSource(mikro); quelle.connect(an); return true;
+  const spur=mikro.getAudioTracks()[0];
+  if(!spur||spur.readyState!=='live'){mikroAus();fehler('Das Mikrofon ist gerade belegt (z. B. FaceTime, Sprachnachricht). Die andere App schließen, dann nochmal Start.');return false;}
+  spur.onended=()=>{if(laeuft){stoppen();fehler('Das Mikrofon wurde unterbrochen. Einfach nochmal auf Start tippen.');}};
+  await weckt;
+  baueAnalyser(); quelle=ctx.createMediaStreamSource(mikro); quelle.connect(an); nullSeit=0; return true;
 }
 function baueAnalyser(){an=ctx.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=0;buf=new Float32Array(an.fftSize);}
 function mikroAus(){mikro?.getTracks().forEach(t=>t.stop());mikro=null;try{quelle?.disconnect();}catch(e){}quelle=null;testStop();an=null;$('pegel').textContent='';}
@@ -322,6 +329,8 @@ function messen(now){
   an.getFloatTimeDomainData(buf);
   let q=0;for(let i=0;i<buf.length;i++)q+=buf[i]*buf[i];const rms=Math.sqrt(q/buf.length);
   if(++zf%8===0)pegel(rms);
+  // Wächter: Liefert das Mikrofon 4 s lang exakt Null, hängt der Ton (iOS). Dann neu starten lassen statt still zu warten.
+  if(mikro&&rms===0){if(!nullSeit)nullSeit=now;else if(now-nullSeit>4000){stoppen();try{ctx.close();}catch(e){}ctx=null;fehler('Das Mikrofon kommt nicht an. Nochmal auf Start tippen. Hilft das nicht: Seite neu laden.');return;}}else nullSeit=0;
   spitze=Math.max(spitze*0.985,rms);
   let pm=null,cent=0;
   if(rms>=0.004){const r=erkenne(buf,ctx.sampleRate);
